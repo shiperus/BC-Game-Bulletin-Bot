@@ -265,6 +265,25 @@ class CommunityDiscussionPatternTest(unittest.TestCase):
         )
         self.assertTrue(reddit._is_community_discussion(title))
 
+    def test_was_playing_realization_is_community_discussion(self) -> None:
+        # r/gaming nostalgia/reflection caught in the audit data (id 2363): the OP
+        # opens with a past play-session anecdote and lands on a realization, then
+        # asks the community for indie recommendations -- not reportable news. The
+        # leading "was playing" + "dawned on me" phrasing had to be explicitly caught.
+        title = (
+            "Was playing NFS carbon on my psp and it suddenly dawned on me, why don't "
+            "I enjoy modern racing games as much as these old ones? Maybe I missed "
+            "some indies?"
+        )
+        self.assertTrue(reddit._is_community_discussion(title))
+        self.assertTrue(reddit._WAS_PLAYING_REALIZATION_PATTERN.search(title))
+
+    def test_present_tense_playing_is_not_anecdote(self) -> None:
+        # A present/future announcement self-post that merely mentions "playing" must
+        # not be caught by the past-tense "was playing ... dawned on me" pattern.
+        title = "We are playing the Elden Ring Nightreign beta tonight, here's our hands-on"
+        self.assertFalse(reddit._is_community_discussion(title))
+
 
 if __name__ == "__main__":
     unittest.main()
