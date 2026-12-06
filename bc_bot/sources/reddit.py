@@ -215,6 +215,17 @@ _ASK_PHRASE_PATTERN = re.compile(
 _REALIZATION_PATTERN = re.compile(
     r"\bi (?:just )?(?:realized|noticed|remember(?:ed)?|never knew)\b", re.IGNORECASE
 )
+# A first-person nostalgia anecdote that opens "Was playing <game> ..." and lands on
+# a realization ("... and it suddenly dawned on me, why don't I enjoy modern racing
+# games as much as these old ones? Maybe I missed some indies?") is a community
+# reflection/recommendation prompt, not reportable news. The leading "was playing"
+# (a past play-session recollection, distinct from a present-time "just playing")
+# combined with a "dawned on me" realization is an unmistakable self-post anecdote;
+# guarded to self-posts at the call site so article headlines are never at risk.
+_WAS_PLAYING_REALIZATION_PATTERN = re.compile(
+    r"^\s*was (?:just )?playing\b.*\bdawned (?:on me|it on me)\b",
+    re.IGNORECASE | re.DOTALL,
+)
 # First-person experiential/preference phrasing that appears mid-title rather than
 # as the leading "I ..." caught by _LEAD_OPINION_PATTERN -- e.g. "Superhot is the
 # most innovative shooter I've played in years." / "A game doesn't need 100 hours
@@ -560,6 +571,7 @@ def _is_community_discussion(title: str) -> bool:
         or _LEAD_LIST_PATTERN.search(t) is not None
         or _ASK_PHRASE_PATTERN.search(t) is not None
         or _REALIZATION_PATTERN.search(t) is not None
+        or _WAS_PLAYING_REALIZATION_PATTERN.search(t) is not None
         or _FIRST_PERSON_MID_PATTERN.search(t) is not None
         or _OPINION_PHRASE_PATTERN.search(t) is not None
         or _REQUEST_PATTERN.search(t) is not None
