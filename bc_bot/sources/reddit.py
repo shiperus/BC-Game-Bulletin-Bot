@@ -252,6 +252,13 @@ _DIRECTED_AT_READER_PATTERN = re.compile(
     r"\byou (?:did|ever|100\w*|miss|remember|regret)\b",
     re.IGNORECASE,
 )
+_LEAD_AREN_T_PATTERN = re.compile(r"^aren'?t\b|\bare\s+you\b", re.IGNORECASE)
+# A rhetorical opinion/agreement poll that opens "Aren't …?" ("Aren't fictional mechanical
+# gadgets in games set in the past just freaking cool?") -- a first-person opinion asked as
+# a rhetorical question, not a report. _LEAD_QUESTION_PATTERN's "are" won't match the
+# contraction "aren't", so this catches that opener directly. Guarded to self-posts at the
+# call site, so a news headline that happens to begin "Aren't we …" as reported speech is
+# only suppressed when it's a self-post survey.
 # A self-post that opens with an explicit "(unpopular opinion)"/"rant"/"hot take"
 # disclaimer is a first-person opinion post regardless of what follows ("Rant:
 # Don't announce a game unless you have gameplay to show for it", "Hot take -
@@ -272,8 +279,11 @@ _MID_COMMUNITY_SEEK_PATTERN = re.compile(
 _LEAD_IN_WHICH_PATTERN = re.compile(r"^\s*in which\b", re.IGNORECASE)
 # A superlative "…the best/greatest X?" question asking the community for its pick
 # ("Games with the best stealth gameplay?"). Guarded to self-posts at the call site, so a
-# news-article headline containing "the best" can't be suppressed.
-_SUPERLATIVE_QUESTION_PATTERN = re.compile(r"\bthe (?:best|greatest)\b.*\?", re.IGNORECASE)
+# news-article headline containing "the best" can't be suppressed. Includes other
+# evaluative superlatives ("the strongest/hardest challenge") used by power-leveling
+# survey polls ("…that actually feels like the strongest challenge?") that fall outside
+# the best/greatest wording.
+_SUPERLATIVE_QUESTION_PATTERN = re.compile(r"\bthe (?:best|greatest|strongest|hardest)\b.*\?", re.IGNORECASE)
 # Subreddit/meta housekeeping self-posts ("Don't forget to join the official … Discord!")
 # are community promotion, not gaming news.
 _META_PROMO_PATTERN = re.compile(
@@ -328,6 +338,13 @@ _JUST_PLAYED_PATTERN = re.compile(
     r"^\s*just\b[^.!?\n]{0,45}\b(?:completed|finished|beat|replayed|platinum|100%)\b",
     re.IGNORECASE,
 )
+# A first-person recollection that opens "Was playing <Game> ..." (\"Was playing NFS
+# carbon on my psp and it suddenly dawned on me, why don't I enjoy modern racing games
+# as much as these old ones?\") -- a playthrough anecdote, not a report. Unlike
+# _JUST_PLAYED_PATTERN (which needs a literal \"just\"), this catches the past-tense
+# \"was playing\" opener that commonly precedes a nostalgia/opinion gripe about how old
+# games compare to modern ones. Guarded to self-posts at the call site.
+_LEAD_WAS_PLAYING_PATTERN = re.compile(r"^\s*was (?:just )?playing\b", re.IGNORECASE)
 # A community poll/posed prompt ("Name one thing in any game that everyone agrees
 # is either perfect or absolutely sucks") solicits a single answer, not a report.
 _NAME_ONE_PATTERN = re.compile(r"^\s*name (?:one|a|an|your|the)\b", re.IGNORECASE)
@@ -578,6 +595,8 @@ def _is_community_discussion(title: str) -> bool:
         or _BARE_VERDICT_PATTERN.search(t) is not None
         or _OBSERVATION_PATTERN.search(t) is not None
         or _JUST_PLAYED_PATTERN.search(t) is not None
+        or _LEAD_WAS_PLAYING_PATTERN.search(t) is not None
+        or _LEAD_AREN_T_PATTERN.search(t) is not None
         or _NAME_ONE_PATTERN.search(t) is not None
         or _READER_EXPERIENCE_PATTERN.search(t) is not None
         # These two need a literal trailing "?" so they match the raw (un-stripped)
