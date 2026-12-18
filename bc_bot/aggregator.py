@@ -60,6 +60,25 @@ _NEWS_SAME_STORY_TOKEN_SET_THRESHOLD = 60
 _NEWS_SAME_STORY_EXTENDED_WINDOW = timedelta(hours=48)
 _NEWS_SAME_STORY_EXTENDED_TOKEN_SET_THRESHOLD = 65
 
+# A third news same-story tier covers restatements re-reported 48-72h after the
+# first post -- e.g. "Clannad and Kanon developer Jun Maeda has passed away."
+# (official studio statement) vs "Jun Maeda, Creator of 'Kanon' and 'Clannad',
+# Dies at 51" (MyAnimeList, ~52h later; token_set 71.1, token_sort 70.6) and
+# "Someone Hid An Anti-AI Speech In Ubisoft's New Rayman Game: 'Devs Are People
+# And Without Devs There Are No Games'" (Kotaku) vs "'Without devs, there are no
+# games': Rayman Legends Retold developers hid an anti-AI message in the game"
+# (VGC, ~52h later; token_set 78.0). The 24-48h band's single-signal bar can't
+# stretch to this band: distinct same-game stories there reach token_set > 70
+# too (KOTOR store-page vs canon-status at 72.8; KOTOR GenAI statement vs
+# Schreier leak at 71.5), so the far band requires ALL THREE signals -- token_set
+# >= 70 AND token_sort >= 65 AND >= 3 shared significant tokens. Verified over
+# the 14-day posted corpus (12,720 news pairs): catches both restatements and
+# merges no distinct-story pair.
+_NEWS_SAME_STORY_FAR_WINDOW = timedelta(hours=72)
+_NEWS_SAME_STORY_FAR_TOKEN_SET_THRESHOLD = 70
+_NEWS_SAME_STORY_FAR_TOKEN_SORT_THRESHOLD = 65
+_NEWS_SAME_STORY_FAR_MIN_SHARED_TOKENS = 3
+
 # Within a single crawl cycle two outlets can file the SAME story with highly
 # divergent headlines ("Ubisoft Reportedly Greenlights New Rainbow Six: Vegas
 # Game After 18 Years..." vs "Rainbow Six: Vegas Series Set to Return After
@@ -394,6 +413,19 @@ def select_fresh(
                     _cross_outlet_match(item.title, title) >= _NEWS_SAME_STORY_EXTENDED_TOKEN_SET_THRESHOLD
                     and _shares_game_token(item.title, title)
                     for title in extended_history
+                ):
+                    is_duplicate = True
+            if not is_duplicate:
+                far_history = [
+                    title
+                    for title, posted_at in history
+                    if posted_at is None or now - posted_at <= _NEWS_SAME_STORY_FAR_WINDOW
+                ]
+                if any(
+                    _match_title_tokens(item.title, title) >= _NEWS_SAME_STORY_FAR_TOKEN_SORT_THRESHOLD
+                    and _cross_outlet_match(item.title, title) >= _NEWS_SAME_STORY_FAR_TOKEN_SET_THRESHOLD
+                    and _shares_game_token(item.title, title, _NEWS_SAME_STORY_FAR_MIN_SHARED_TOKENS)
+                    for title in far_history
                 ):
                     is_duplicate = True
             if not is_duplicate and any(
