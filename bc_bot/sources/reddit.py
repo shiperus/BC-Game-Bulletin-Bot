@@ -37,6 +37,14 @@ _META_THREAD_PATTERNS = [
     # is a community megathread, not reportable news. It shows up every week in "hot" and carries
     # no external article link, so without this it falls through to the news channel.
     re.compile(r"\bindie sunday hub\b", re.IGNORECASE),
+    # r/Games' recurring "End of <Year> Discussions" hub posts ("Mouse: P.I. for
+    # Hire - /r/Games End of 2026 Discussions") are a crowd-sourced community
+    # discussion series, not reportable news. Unlike most community posts they are
+    # LINK posts (to a Wikipedia page for the game), so they bypass the
+    # self-post-guarded _is_community_discussion() filter; the numeric-year
+    # pattern is specific enough that a real news headline never says "End of
+    # 2026 Discussions".
+    re.compile(r"\bend of \d{4} discussions?\b", re.IGNORECASE),
 ]
 
 # Matches a date embedded in a title, e.g. "06/29/26", "6-29-2026", or "June 29".
@@ -202,7 +210,7 @@ def _is_meta_thread(title: str, is_self_post: bool) -> bool:
 # self-post + not-review/trailer guards in fetch_trending(), they never touch news
 # articles, video posts, review threads, or trailer posts.
 _LEAD_QUESTION_PATTERN = re.compile(
-    r"^(?:what'?s?|which|why|any|has\b|how'?s?|did|does|where|when|who|are|is|do)\b",
+    r"^(?:what'?s?|which|why|any|has\b|how'?s?|did|does|where|when|who|are|is|do|aren'?t)\b",
     re.IGNORECASE,
 )
 _LEAD_OPINION_PATTERN = re.compile(r"^(?:i\s|i(?:'|\u2019)\w*\s|im\s)", re.IGNORECASE)
@@ -234,6 +242,7 @@ _WAS_PLAYING_REALIZATION_PATTERN = re.compile(
 # stripped title (see _COMMUNITY_STRIP_PATTERN), so "I've"/"I'd" appear as "ive"/"id".
 _FIRST_PERSON_MID_PATTERN = re.compile(
     r"\bive (?:ever )?(?:played|seen|tried|finished|beaten|experienced|encountered)\b"
+    r"|\bive ever\b"
     r"|\bid (?:take|rather|have|prefer|go)\b",
     re.IGNORECASE,
 )
@@ -461,6 +470,26 @@ _RECOMMEND_LIST_PATTERN = re.compile(
 # challenges?", "...has, in a way, taught me to get the most enjoyment out of single player games").
 # "in your opinion" and "taught me" are unmistakable opinion/discussion signals on a self-post.
 _OPINION_SOLICIT_PATTERN = re.compile(r"\bin your opinion\b|\btaught me\b", re.IGNORECASE)
+# A self-post pick-the-game survey phrased as "Final boss of a video game that
+# actually feels like the strongest challenge?" -- the OP asks the community to
+# name the game, it doesn't report news. The trailing "?" anchors it as a
+# question; guarded to self-posts at the call site, so an article headline that
+# merely mentions a "final boss" (a link post) is never suppressed. Matched
+# against the raw title (the "?" is stripped by _COMMUNITY_STRIP_PATTERN).
+_FINAL_BOSS_QUESTION_PATTERN = re.compile(
+    r"^\s*final boss\b[^?!\n]{0,80}\?", re.IGNORECASE
+)
+# A first-person fandom-disposition claim ("...was shockingly underwhelming even
+# as a lifelong Halo fan") is a personal gripe/anecdote, not a report. Guarded to
+# self-posts, so an article headline quoting "...as a lifelong..." (a link post)
+# is safe.
+_AS_A_LIFELONG_PATTERN = re.compile(r"\bas a lifelong\b", re.IGNORECASE)
+# A bare colloquial verdict/gripe ("<Game> PC specs are kind of nuts") on a
+# self-post is a first-person complaint, not a report. "kind of nuts" phrasing
+# never leads a news self-post (leaks/rumours).
+_VERDICT_IDIOM_PATTERN = re.compile(
+    r"\bkind of (?:nuts|insane|absurd|ridiculous|wild)\b", re.IGNORECASE
+)
 # A first-person "I would say ...", "I do dislike/love ..." verdict on a self-post ("Star Wars:
 # Galactic Racer has got to be the best ... I would say", "New Star Wars games have been great
 # lately. But I do dislike ..."). First-person verdict phrasing mid-title is a personal take, not a
@@ -649,6 +678,10 @@ def _is_community_discussion(title: str) -> bool:
         or _YEARS_AGO_PATTERN.search(t) is not None
         or _CELEBRATING_YEARS_PATTERN.search(t) is not None
         or _CHOICE_OR_PATTERN.search(t) is not None
+        # Needs the literal "?" -- match the raw title (see pattern comment).
+        or _FINAL_BOSS_QUESTION_PATTERN.search(title) is not None
+        or _AS_A_LIFELONG_PATTERN.search(t) is not None
+        or _VERDICT_IDIOM_PATTERN.search(t) is not None
     )
 
 
