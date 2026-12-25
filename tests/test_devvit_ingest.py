@@ -8,10 +8,12 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import requests
+
 from bc_bot import pipeline
 from bc_bot.config import Config
 from bc_bot.db import Store
-from bc_bot.sources import devvit_ingest, reddit
+from bc_bot.sources import devvit_ingest, reddit, rss
 
 FIXTURE = Path(__file__).parent / "fixtures" / "ingest_sample.json"
 
@@ -97,7 +99,6 @@ class StickiedFlagTest(unittest.TestCase):
             submitted_url="https://example.com/news",
             is_self_post=False,
             body="",
-            body_format="markdown",
             rank=0,
             total=1,
             stickied=True,
@@ -156,7 +157,6 @@ class ScoreRulesTest(unittest.TestCase):
             submitted_url=None,
             is_self_post=True,
             body="",
-            body_format="markdown",
             rank=0,
             total=1,
             score=score,
@@ -167,7 +167,7 @@ class ScoreRulesTest(unittest.TestCase):
         item, reason = reddit.build_item(self._post(title, 0), 1.0, min_score=10)
         self.assertIsNone(item)
         self.assertEqual(reason, "low_score")
-        # RSS posts have no score -> unaffected
+        # unknown score -> unaffected
         item, reason = reddit.build_item(self._post(title, None), 1.0, min_score=10)
         self.assertEqual(reason, "kept")
 
@@ -187,41 +187,79 @@ class ScoreRulesTest(unittest.TestCase):
 
         big = TrendingItem("GTA VI makes $3.79B", "a", "reddit", 1, "r/gaming", score=51046)
         small = TrendingItem("Small story", "b", "reddit", 1, "r/gaming", score=200)
-        rss_item = TrendingItem("RSS story", "c", "reddit", 1, "r/Games")
-        aggregator.boost_popular([big, small, rss_item], 1000)
-        self.assertEqual([big.confidence, small.confidence, rss_item.confidence], [2, 1, 1])
+        unscored = TrendingItem("Unscored story", "c", "reddit", 1, "r/Games")
+        aggregator.boost_popular([big, small, unscored], 1000)
+        self.assertEqual([big.confidence, small.confidence, unscored.confidence], [2, 1, 1])
 
 
-_ATOM_FEED = """<?xml version="1.0" encoding="UTF-8"?>
-<feed xmlns="http://www.w3.org/2005/Atom">
-<entry><id>t3_aaa</id><title>Weekly /r/Games Discussion - November 22, 2026</title>
-<link href="https://www.reddit.com/r/Games/comments/aaa/weekly/"/>
-<content type="html">&lt;a href="https://www.reddit.com/r/Games/comments/aaa/weekly/"&gt;[link]&lt;/a&gt;</content></entry>
-<entry><id>t3_bbb</id><title>Rockstar explains why you can't play darts in GTA 6</title>
-<link href="https://www.reddit.com/r/Games/comments/bbb/darts/"/>
-<content type="html">&lt;a href="https://www.videogameschronicle.com/news/darts/"&gt;[link]&lt;/a&gt;</content></entry>
-<entry><id>t3_ccc</id><title>What game are you playing this weekend?</title>
-<link href="https://www.reddit.com/r/Games/comments/ccc/what/"/>
-<content type="html">just curious</content></entry>
-</feed>"""
+_NEWS_FEED = b"""<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0"><channel><title>Outlet</title>
+<item><title>Rockstar explains why you can't play darts in GTA 6</title>
+<link>https://outlet.example/darts</link></item>
+<item><title>No link here</title></item>
+</channel></rss>"""
 
 
-class RssPathTest(unittest.TestCase):
-    def test_rss_entries_use_same_rules(self) -> None:
-        import feedparser
+class NewsFeedTest(unittest.TestCase):
+    def test_bad_feeds_are_skipped_and_requests_time_out(self) -> None:
+        def fake_get(url: str, **kwargs):
+            self.assertIsNotNone(kwargs.get("timeout"))
+            if "stuck" in url:
+                raise requests.Timeout("timed out")
+            response = requests.Response()
+            response.status_code = 404 if "missing" in url else 200
+            response.headers["content-type"] = "application/rss+xml"
+            response._content = _NEWS_FEED
+            return response
 
         config = Config()
-        config.subreddits = ["Games"]
-        parsed = (feedparser.parse(_ATOM_FEED), _ATOM_FEED)
-        with mock.patch.object(reddit, "_parse_with_retry", return_value=parsed):
-            items, raw_feeds, decisions = reddit.fetch_trending(config)
-        reasons = {d.post_id: d.reason for d in decisions}
+        config.rss_feeds = [
+            "https://stuck.example/feed",
+            "https://missing.example/feed",
+            "https://good.example/feed",
+        ]
+        with mock.patch.object(rss.requests, "get", side_effect=fake_get):
+            with self.assertLogs(rss.logger, "WARNING") as logs:
+                articles = rss.fetch_articles(config)
         self.assertEqual(
-            reasons, {"t3_aaa": "meta_thread", "t3_bbb": "kept", "t3_ccc": "community_discussion"}
+            [(a.link, a.source) for a in articles],
+            [("https://outlet.example/darts", "https://good.example/feed")],
         )
-        self.assertEqual([i.url for i in items], ["https://www.videogameschronicle.com/news/darts/"])
-        self.assertEqual(items[0].engagement, 2 * 1.5)  # (3 - 1) * Games weight
-        self.assertIn("Games", raw_feeds)
+        self.assertEqual(len(logs.output), 2)
+
+
+class NoPayloadTest(unittest.TestCase):
+    def _run(self, **fetch) -> pipeline.CycleResult:
+        with tempfile.TemporaryDirectory() as tmp:
+            config = Config()
+            config.db_path = Path(tmp) / "test.db"
+            store = Store(config.db_path)
+            with (
+                mock.patch.object(devvit_ingest, "fetch_latest_payload", **fetch),
+                mock.patch("bc_bot.sources.rss.fetch_articles", return_value=[]),
+                self.assertLogs(pipeline.logger, "WARNING"),
+            ):
+                result = pipeline.prepare_cycle(config, store)
+            pipeline.finish_cycle(store, config, result)
+            self.assertIsNone(store.get_value(devvit_ingest.LAST_MESSAGE_KEY))
+            return result
+
+    def test_cycle_posts_nothing_without_payload(self) -> None:
+        for fetch in ({"return_value": None}, {"side_effect": requests.ConnectionError("down")}):
+            with self.subTest(fetch=fetch):
+                result = self._run(**fetch)
+                self.assertEqual(result.news + result.review + result.trailer, [])
+                self.assertEqual(result.reddit_source, "devvit")
+
+
+class IngestSettingsTest(unittest.TestCase):
+    def test_token_and_channel_required(self) -> None:
+        config = Config()
+        config.discord_token, config.discord_ingest_channel_id = "token", 1
+        config.require_ingest_settings()
+        config.discord_ingest_channel_id = 0
+        with self.assertRaises(RuntimeError):
+            config.require_ingest_settings()
 
 
 class PipelineTest(unittest.TestCase):

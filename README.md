@@ -43,14 +43,7 @@ public URL, but both can reach Discord. The two halves share nothing except the
 `ingest.json` payload format (documented in `devvit/README.md`).
 
 If there is no new payload, or the newest is older than `INGEST_MAX_AGE_HOURS`
-(default 6), expect that cycle to post nothing; the bot tries again next cycle.
-
-> [!NOTE]
-> The code still contains a legacy source that reads Reddit's public RSS feeds. It
-> is no longer supported: Reddit can block it (HTTP 404 for every subreddit), and
-> it has no scores. It is still the code default, so always set
-> `REDDIT_SOURCE=devvit`. Set `INGEST_FALLBACK_TO_RSS=false` to stop the bot from
-> trying it when there is no usable payload.
+(default 6), that cycle posts nothing and the bot tries again next cycle.
 
 ## How it works
 
@@ -150,8 +143,6 @@ Set these in `.env`. The remaining options are described in `.env.example`.
 | `DISCORD_TOKEN` | — | **Required.** Bot token |
 | `DISCORD_NEWS_CHANNEL_ID` / `DISCORD_REVIEW_CHANNEL_ID` / `DISCORD_TRAILER_CHANNEL_ID` | — | **Required.** Output channels |
 | `DISCORD_INGEST_CHANNEL_ID` | — | **Required.** The private `#bc-ingest` channel |
-| `REDDIT_SOURCE` | `rss` | **Set to `devvit`.** The default is the unsupported legacy source |
-| `INGEST_FALLBACK_TO_RSS` | `true` | Try the legacy source when there is no usable payload; `false` skips the cycle instead |
 | `CHECK_INTERVAL_HOURS` | `4` | Hours between cycles |
 | `POSTS_PER_CYCLE` | `5` | Max news items per cycle |
 | `MIN_SCORE` | `10` | Drop posts below this score (`0` disables) |

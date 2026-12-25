@@ -26,7 +26,7 @@ logger = logging.getLogger(__name__)
 @dataclass
 class CycleResult:
     cycle_started_at: str
-    reddit_source: str  # "rss" | "devvit" | "devvit-file"
+    reddit_source: str  # "devvit" | "devvit-file"
     news: list[TrendingItem]
     review: list[TrendingItem]
     trailer: list[TrendingItem]
@@ -39,41 +39,29 @@ class CycleResult:
 def collect_posts(
     config: Config, store: Store, ingest_file: Path | None = None
 ) -> tuple[list[TrendingItem], dict[str, str], list[PostDecision], str, str | None]:
-    """Fetch and filter hot posts from the configured source.
+    """Read and filter the newest hot-post payload.
 
     Returns (items, raw_feeds, filter_decisions, source_label, ingest_message_id).
-    With REDDIT_SOURCE=devvit and no new/fresh payload, falls back to RSS when
-    INGEST_FALLBACK_TO_RSS is on (default), otherwise returns nothing this cycle.
+    With no new, fresh payload there is nothing to post this cycle.
     """
     if ingest_file is not None:
         ingest = devvit_ingest.load_payload_file(ingest_file)
-        posts, raw_feeds = devvit_ingest.payload_to_posts(ingest.payload)
-        items, decisions = reddit.filter_posts(posts, config)
-        return items, raw_feeds, decisions, "devvit-file", None
-
-    if config.reddit_source == "devvit":
+        source = "devvit-file"
+    else:
+        source = "devvit"
         try:
             last_id = store.get_value(devvit_ingest.LAST_MESSAGE_KEY)
             ingest = devvit_ingest.fetch_latest_payload(config, last_id)
         except Exception:
             logger.exception("Failed to read the Devvit ingest channel")
             ingest = None
-        if ingest is not None:
-            posts, raw_feeds = devvit_ingest.payload_to_posts(ingest.payload)
-            items, decisions = reddit.filter_posts(posts, config)
-            return items, raw_feeds, decisions, "devvit", ingest.message_id
-        if not config.ingest_fallback_to_rss:
-            logger.warning("No usable Devvit payload and RSS fallback is off; skipping cycle")
-            return [], {}, [], "devvit", None
-        logger.warning("No usable Devvit payload; falling back to RSS for this cycle")
-    else:
-        logger.warning(
-            "REDDIT_SOURCE=rss is deprecated (no scores, slow, rate-limited); "
-            "set REDDIT_SOURCE=devvit -- see README"
-        )
+        if ingest is None:
+            logger.warning("No usable Devvit payload; nothing to post this cycle")
+            return [], {}, [], source, None
 
-    items, raw_feeds, decisions = reddit.fetch_trending(config)
-    return items, raw_feeds, decisions, "rss", None
+    posts, raw_feeds = devvit_ingest.payload_to_posts(ingest.payload)
+    items, decisions = reddit.filter_posts(posts, config)
+    return items, raw_feeds, decisions, source, ingest.message_id
 
 
 def _subreddit(item: TrendingItem) -> str:
