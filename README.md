@@ -12,21 +12,10 @@ their own channel. A local SQLite database remembers what was already posted, so
 the same story never shows up twice — even if it's reworded. Lightweight enough to
 run 24/7 on a Raspberry Pi.
 
-> [!NOTE]
-> **The Reddit RSS source is deprecated.** The bot originally read Reddit's
-> public `reddit.com/r/<sub>/hot/.rss` feeds. Those carry no scores, comment
-> counts or stickied flags (so ranking had to guess from feed position), need a
-> 60-second pause between subreddits, and regularly answer HTTP 429. Hot posts now
-> come from the companion **bc-bulletin Devvit app** (`devvit/`), which reads them
-> through Reddit's own API. Set `REDDIT_SOURCE=devvit`.
->
-> `REDDIT_SOURCE=rss` still works and is still the code default so an existing
-> install keeps running unchanged, and it's the automatic fallback when no fresh
-> Devvit payload arrives — but new setups should use `devvit`, and the score-based
-> rules (`MIN_SCORE`, `RANK_BY_SCORE`, `POPULAR_SCORE`) only work with it.
->
-> This is only about *Reddit* RSS. The news-outlet feeds in `RSS_FEEDS` (IGN,
-> Polygon, …) are still used for corroboration.
+Hot posts come from the companion **bc-bulletin Devvit app** (`devvit/`), which
+reads them through Reddit's own API, including scores, comment counts and stickied
+flags. The subreddit list is in `devvit/src/server/core/ingest.ts`. News-outlet RSS
+feeds (`RSS_FEEDS`) are used only for corroboration.
 
 ## Architecture
 
@@ -53,8 +42,15 @@ Why the Discord hop: the Pi accepts no inbound connections and Devvit apps have 
 public URL, but both can reach Discord. The two halves share nothing except the
 `ingest.json` payload format (documented in `devvit/README.md`).
 
-If no payload newer than `INGEST_MAX_AGE_HOURS` (default 6) exists, the bot uses
-the deprecated Reddit RSS feeds for that cycle (`INGEST_FALLBACK_TO_RSS=true`).
+If there is no new payload, or the newest is older than `INGEST_MAX_AGE_HOURS`
+(default 6), expect that cycle to post nothing; the bot tries again next cycle.
+
+> [!NOTE]
+> The code still contains a legacy source that reads Reddit's public RSS feeds. It
+> is no longer supported: Reddit can block it (HTTP 404 for every subreddit), and
+> it has no scores. It is still the code default, so always set
+> `REDDIT_SOURCE=devvit`. Set `INGEST_FALLBACK_TO_RSS=false` to stop the bot from
+> trying it when there is no usable payload.
 
 ### Repository layout
 
@@ -205,7 +201,7 @@ kept for `RETENTION_DAYS`:
 
 | Table | One row per | Key columns |
 | --- | --- | --- |
-| `cycle_raw_feeds` | subreddit per cycle | `raw_feed`: the exact input -- the Devvit payload JSON (starts with `{`), or RSS XML for fallback cycles |
+| `cycle_raw_feeds` | subreddit per cycle | `raw_feed`: the exact input -- the Devvit payload JSON |
 | `cycle_decisions` | post per stage per cycle | `stage`, `decision`, `reason`, `score`, `num_comments`, `flair`, `url`, `reddit_source` |
 | `posted_items` | item posted | `title`, `url`, `channel`, `confidence`, `engagement`, `article_url` |
 
@@ -233,7 +229,8 @@ Devvit payloads through the current rules and lists which decisions would change
    community-discussion self-posts (questions, anecdotes, recommendation requests;
    plus a few unmistakable nostalgia captions on link posts) and posts under
    `MIN_SCORE`. For text-only posts (e.g. r/GamingLeaksAndRumours) the source
-   link is taken from the body (`[Source](...)` first, then the first non-Reddit/media/store link, YouTube as a last resort), so the posted link is
+   link is taken from the body (`[Source](...)` first, then the first
+   non-Reddit/media/store link, YouTube as a last resort), so the posted link is
    the article rather than the comments page.
 3. **Consolidate** — fuzzy-match titles across subreddits so the same story
    posted in multiple subs becomes a single item.
@@ -306,18 +303,17 @@ swallowed; the bot waits for the next scheduled cycle instead of crashing.
 | --- | --- | --- |
 | `DISCORD_TOKEN` | — | Bot token (required) |
 | `DISCORD_NEWS_CHANNEL_ID` / `DISCORD_REVIEW_CHANNEL_ID` / `DISCORD_TRAILER_CHANNEL_ID` | — | Output channels (required for the live bot) |
-| `REDDIT_SOURCE` | `rss` | `devvit` (recommended) or `rss` (deprecated, see note at top) |
+| `REDDIT_SOURCE` | `rss` | Set to `devvit`. The default is the unsupported legacy source (see the note under Architecture) |
 | `DISCORD_INGEST_CHANNEL_ID` | — | `#bc-ingest`, where the Devvit app's webhook posts payloads (required for `devvit`) |
 | `INGEST_MAX_AGE_HOURS` | `6` | Ignore payloads older than this |
-| `INGEST_FALLBACK_TO_RSS` | `true` | Use the Reddit RSS feeds when no fresh payload exists |
-| `MIN_SCORE` | `10` | Drop posts below this score (`devvit` only; `0` disables) |
-| `RANK_BY_SCORE` | `true` | Within equal confidence, rank by real score instead of feed position × weight (`devvit` only) |
-| `POPULAR_SCORE` | `1000` | +1 confidence at or above this score (`devvit` only; `0` disables) |
-| `RSS_FEEDS` | IGN, Polygon, PC Gamer, Eurogamer, GameSpot, VG247, Rock Paper Shotgun, PCGamesN | News-outlet feeds used for corroboration (not deprecated) |
+| `INGEST_FALLBACK_TO_RSS` | `true` | Try the legacy source when there is no usable payload; `false` skips the cycle instead |
+| `MIN_SCORE` | `10` | Drop posts below this score (`0` disables) |
+| `RANK_BY_SCORE` | `true` | Within equal confidence, rank by real score instead of feed position × weight |
+| `POPULAR_SCORE` | `1000` | +1 confidence at or above this score (`0` disables) |
+| `RSS_FEEDS` | IGN, Polygon, PC Gamer, Eurogamer, GameSpot, VG247, Rock Paper Shotgun, PCGamesN | News-outlet feeds used for corroboration |
 | `CHECK_INTERVAL_HOURS` | `4` | Hours between cycles |
 | `RETENTION_DAYS` | `30` | How long posted-item history (and dedup window) and review data are kept |
 | `POSTS_PER_CYCLE` | `5` | Max news items per cycle (review and trailer items aren't capped) |
 | `DB_PATH` | `bc_bot.db` | SQLite file location |
-| `SUBREDDITS` | `Games,gaming,GamingLeaksAndRumours` | Subreddits for the RSS source (the Devvit app's list is in `devvit/src/server/core/ingest.ts`) |
-| `SUBREDDIT_WEIGHTS` | `gaming:3,Games:1.5,GamingLeaksAndRumours:1` | Position weights for the RSS source / `RANK_BY_SCORE=false` |
-| `REDDIT_USER_AGENT` | `bc-gaming-bot/1.0` | User-Agent for RSS and Discord REST requests |
+| `SUBREDDIT_WEIGHTS` | `gaming:3,Games:1.5,GamingLeaksAndRumours:1` | Per-subreddit position weights, used only when `RANK_BY_SCORE=false` |
+| `REDDIT_USER_AGENT` | `bc-gaming-bot/1.0` | User-Agent for Discord REST requests |
