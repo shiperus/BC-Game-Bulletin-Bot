@@ -187,6 +187,19 @@ Unit tests (offline, no secrets needed): `python -m unittest discover -s tests`
 
 ## Weekly review
 
+The review is automated: once a week, a scheduled LLM agent reads the last two
+weeks of `posted_items` and looks for duplicates, posts in the wrong channel and
+community chatter in the news channel. If it finds a real gap, it opens a pull
+request with the fix; it never commits to `main`. Merged fixes are picked up by a
+weekly deploy. The scheduler, prompt and deploy scripts live on the Pi, outside
+this repo.
+
+The agent is only given what was posted, so it doesn't check for good posts that
+were wrongly dropped (by a filter rule, dedup or the news cap). That part is a
+manual check, using the data below.
+
+### Review data
+
 Everything needed to review the bot's logic is in the SQLite DB (`DB_PATH`),
 kept for `RETENTION_DAYS`:
 
@@ -204,7 +217,7 @@ kept for `RETENTION_DAYS`:
 - `stage=cap`: `over_cap` (cut by `POSTS_PER_CYCLE`)
 - `stage=post`: `reason` is the channel (`news` / `review` / `trailer`)
 
-Useful questions to ask of it: high-score posts dropped by a filter rule (rule
+Useful questions for the manual check: high-score posts dropped by a filter rule (rule
 too broad), low-score posts that were posted (rule missing), high-score items
 cut by `over_cap`. All rows of one cycle share `cycle_started_at`.
 
@@ -219,8 +232,8 @@ Devvit payloads through the current rules and lists which decisions would change
    self-posts with a date in the title, …), stickied posts, image/video posts,
    community-discussion self-posts (questions, anecdotes, recommendation requests;
    plus a few unmistakable nostalgia captions on link posts) and posts under
-   `MIN_SCORE`. For text-only posts (e.g. r/GamingLeaksAndRumours) the source link is taken from the body (`[Source](...)` first, then the first
-   non-Reddit/media/store link, YouTube as a last resort), so the posted link is
+   `MIN_SCORE`. For text-only posts (e.g. r/GamingLeaksAndRumours) the source
+   link is taken from the body (`[Source](...)` first, then the first non-Reddit/media/store link, YouTube as a last resort), so the posted link is
    the article rather than the comments page.
 3. **Consolidate** — fuzzy-match titles across subreddits so the same story
    posted in multiple subs becomes a single item.
