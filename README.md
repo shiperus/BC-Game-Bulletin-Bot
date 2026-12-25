@@ -135,9 +135,9 @@ testing, or the live bot will treat dry-run items as already posted.
 ## Weekly review
 
 Once a week, a scheduled LLM agent reviews what the bot posted, looking for
-duplicates, posts in the wrong channel and community chatter in news. If it finds a
-real gap, it opens a pull request with the fix. It doesn't see posts that were
-wrongly dropped, so checking those is manual.
+duplicates, posts in the wrong channel and community chatter in news. It also checks
+the highest-scoring dropped posts for good ones that were wrongly blocked. If it
+finds a real gap, it opens a pull request with the fix.
 
 See [docs/weekly-review.md](docs/weekly-review.md) for the details and the review data.
 

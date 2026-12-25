@@ -1,15 +1,20 @@
 # Weekly review
 
 The review is automated: once a week, a scheduled LLM agent reads the last two
-weeks of `posted_items` and looks for duplicates, posts in the wrong channel and
-community chatter in the news channel. If it finds a real gap, it opens a pull
-request with the fix; it never commits to `main`. Merged fixes are picked up by a
-weekly deploy. The scheduler, prompt and deploy scripts live on the Pi, outside
-this repo.
+weeks of data and opens a pull request if it finds a real gap; it never commits to
+`main`. Merged fixes are picked up by a weekly deploy. The scheduler, prompt and
+deploy scripts live on the Pi, outside this repo.
 
-The agent is only given what was posted, so it doesn't check for good posts that
-were wrongly dropped (by a filter rule, dedup or the news cap). That part is a
-manual check, using the data below.
+It is given:
+- **Everything that was posted** (`posted_items`), to find duplicates, posts in the
+  wrong channel and community chatter in the news channel.
+- **The highest-scoring posts that were dropped** as `duplicate`,
+  `community_discussion` or `meta_thread` (`cycle_decisions`), to find good posts
+  that were wrongly blocked.
+
+It isn't given lower-scoring drops, or posts dropped by the other rules
+(`image_link`, `stickied`, `low_score`, `over_cap`). Checking those is manual, using
+the data below.
 
 ## Review data
 
