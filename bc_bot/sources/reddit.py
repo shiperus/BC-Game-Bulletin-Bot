@@ -2,30 +2,16 @@ from __future__ import annotations
 
 import logging
 import re
-import time
-import requests
 from dataclasses import dataclass
-from html import unescape
-
-import feedparser
 
 from bc_bot.config import Config
 from bc_bot.models import PostDecision, TrendingItem
 
 logger = logging.getLogger(__name__)
 
-DELAY_BETWEEN_REQUESTS_SECONDS = 60
-MAX_RETRIES_ON_RATE_LIMIT = 3
-RETRY_BACKOFF_BASE_SECONDS = 30
-
-# For link posts, Reddit's RSS <link> always points to the comments page; the actual
-# submitted URL (e.g. the news article) is embedded in the entry summary as a "[link]"
-# anchor instead. Self-posts (discussion threads) have no such anchor.
-_SUBMITTED_LINK_PATTERN = re.compile(r'<a href="([^"]+)">\[link\]</a>')
-
 # Recurring community megathreads (not news) that rank high in "hot" every day/week
 # and should never be treated as trending stories. Kept as an explicit list for the
-# common cases feedparser sees most often; _is_meta_thread() also has a more general
+# common cases seen most often; _is_meta_thread() also has a more general
 # self-post + date heuristic below for subreddit-specific wordings not covered here.
 _META_THREAD_PATTERNS = [
     re.compile(r"\bdaily\b.*\bdiscussion\b", re.IGNORECASE),
@@ -100,21 +86,6 @@ _IMAGE_EXTENSION_PATTERN = re.compile(
 # get special-cased: pull the OpenCritic link out of the post body instead, and
 # aggregator.enrich_with_articles() skips RSS matching for them entirely.
 _REVIEW_THREAD_PATTERN = re.compile(r"\breview(s)?\s+(mega)?thread\b", re.IGNORECASE)
-# OpenCritic aggregator anchor inside a review-thread body. Subreddits format the
-# link text differently -- most use a plain-text anchor ("OpenCritic - 88 average -
-# 95% recommended - 58 reviews"), but some bold it with inner HTML
-# ("<strong>OpenCritic - 85 average ...</strong>"). The old `([^<]+)</a>` only
-# matched a tag-free anchor, so a bolded aggregator line silently failed extraction
-# and the review thread went out with the Reddit comments URL instead of the
-# OpenCritic page (e.g. r/Games "Call of Duty: Modern Warfare 4 - Review Thread").
-# Match any inner content up to the anchor's closing tag instead, then strip tags
-# before parsing the stats.
-_OPENCRITIC_LINK_PATTERN = re.compile(
-    r'href="(https://opencritic\.com/game/[^"]+)"[^>]*>(.*?)</a>',
-    re.IGNORECASE | re.DOTALL,
-)
-_HTML_TAG_PATTERN = re.compile(r"<[^>]+>")
-
 # Filter for Trailer thread and youtube links inside the thread
 _YOUTUBE_HOST_PATTERN = re.compile(r"^https?://(www\.|m\.)?(youtube\.com|youtu\.be)/", re.IGNORECASE)
 
@@ -146,38 +117,8 @@ _OPENCRITIC_STATS_PATTERN = re.compile(
 )
 
 
-def _extract_submitted_url(summary: str) -> str | None:
-    match = _SUBMITTED_LINK_PATTERN.search(summary)
-    return unescape(match.group(1)) if match else None
-
-
 def _is_image_link(url: str) -> bool:
     return bool(_IMAGE_HOST_PATTERN.search(url) or _IMAGE_EXTENSION_PATTERN.search(url))
-
-
-def _extract_opencritic(summary: str) -> tuple[str, str | None] | None:
-    """Return (url, formatted stats) for a review thread's OpenCritic aggregator link,
-    or None if the post body has no such section. Stats are None if the link text has
-    no "N average" score at all (e.g. too few reviews for OpenCritic to score yet)."""
-    match = _OPENCRITIC_LINK_PATTERN.search(summary)
-    if match is None:
-        return None
-
-    url = unescape(match.group(1))
-    # Anchor text may carry inner HTML (e.g. <strong>) -- strip it so the stats
-    # parser sees the plain label. Only the label is used for stats; the href is
-    # the OpenCritic link either way.
-    link_text = _HTML_TAG_PATTERN.sub("", match.group(2))
-    stats_match = _OPENCRITIC_STATS_PATTERN.search(unescape(link_text))
-    if stats_match is None:
-        return url, None
-
-    parts = [f"OpenCritic {stats_match['avg']}"]
-    if stats_match["pct"]:
-        parts.append(f"{stats_match['pct']}% Recommended")
-    if stats_match["count"]:
-        parts.append(f"{stats_match['count']} Reviews")
-    return url, " · ".join(parts)
 
 
 def _is_meta_thread(title: str, is_self_post: bool) -> bool:
@@ -207,7 +148,7 @@ def _is_meta_thread(title: str, is_self_post: bool) -> bool:
 # news channel should carry game news (article link posts, video posts, and even
 # leak/rumour self-posts that report a specific development), not community chatter.
 # These patterns catch the unmistakable survey/anecdote phrasings; combined with the
-# self-post + not-review/trailer guards in fetch_trending(), they never touch news
+# self-post + not-review/trailer guards in build_item(), they never touch news
 # articles, video posts, review threads, or trailer posts.
 _LEAD_QUESTION_PATTERN = re.compile(
     r"^(?:what'?s?|which|why|any|has\b|how'?s?|did|does|where|when|who|are|is|do|aren'?t)\b",
@@ -744,8 +685,7 @@ def _is_link_post_discussion(title: str) -> bool:
 
 @dataclass
 class RawPost:
-    """One hot post, normalized from either source (RSS entry or Devvit payload) so
-    both run through exactly the same filter rules in build_item()."""
+    """One hot post from a Devvit payload, as the filter rules in build_item() see it."""
 
     post_id: str | None
     subreddit: str
@@ -753,8 +693,7 @@ class RawPost:
     comments_url: str
     submitted_url: str | None
     is_self_post: bool
-    body: str  # RSS: summary HTML; Devvit: selftext markdown
-    body_format: str  # "html" | "markdown"
+    body: str  # selftext markdown
     rank: int  # 0-based position in the subreddit's hot listing
     total: int  # number of posts fetched from that subreddit
     stickied: bool = False
@@ -768,10 +707,9 @@ def build_item(
 ) -> tuple[TrendingItem | None, str]:
     """Apply the per-post filters. Returns (item, reason): item is None when the
     post is filtered out, and reason names the rule that decided it ("kept" when it
-    survives). Rule order matches the original RSS loop so decisions stay identical.
+    survives).
 
-    min_score / rank_by_score only take effect when the post's score is known
-    (Devvit payloads); RSS posts have no score and keep the original behavior."""
+    min_score / rank_by_score only take effect when the post's score is known."""
     title = post.title
     submitted_url = post.submitted_url
     is_self_post = post.is_self_post
@@ -779,8 +717,8 @@ def build_item(
     if _is_meta_thread(title, is_self_post=is_self_post):
         return None, "meta_thread"
 
-    # Devvit payload only (RSS has no such flag): pinned mod posts are always
-    # megathreads/rules/announcement hubs, never organic hot news.
+    # Pinned mod posts are always megathreads/rules/announcement hubs, never organic
+    # hot news.
     if post.stickied:
         return None, "stickied"
 
@@ -821,13 +759,10 @@ def build_item(
 
     opencritic_stats = None
     if is_review_thread:
-        if post.body_format == "markdown":
-            opencritic = _extract_opencritic_markdown(post.body)
-        else:
-            opencritic = _extract_opencritic(post.body)
+        opencritic = _extract_opencritic_markdown(post.body)
         item_url = opencritic[0] if opencritic else post.comments_url
         opencritic_stats = opencritic[1] if opencritic else None
-    elif is_self_post and post.body_format == "markdown":
+    elif is_self_post:
         # Text-only subs (r/GamingLeaksAndRumours) put the source link in the body;
         # link to it instead of the comments page when one can be found.
         item_url = extract_source_url(post.body) or post.comments_url
@@ -974,8 +909,10 @@ _OPENCRITIC_MARKDOWN_PATTERN = re.compile(
 
 
 def _extract_opencritic_markdown(body: str) -> tuple[str, str | None] | None:
-    """Markdown counterpart of _extract_opencritic() for Devvit selftext, e.g.
-    "[**OpenCritic - 88 average - 95% recommended - 58 reviews**](https://opencritic.com/game/...)"."""
+    """Return (url, formatted stats) for a review thread's OpenCritic link, e.g.
+    "[**OpenCritic - 88 average - 95% recommended - 58 reviews**](https://opencritic.com/game/...)",
+    or None if the post body has none. Stats are None if the link text has no
+    "N average" score (e.g. too few reviews for OpenCritic to score yet)."""
     match = _OPENCRITIC_MARKDOWN_PATTERN.search(unescape_markdown(body or ""))
     if match is None:
         return None
@@ -991,62 +928,6 @@ def _extract_opencritic_markdown(body: str) -> tuple[str, str | None] | None:
         parts.append(f"{stats_match['count']} Reviews")
     return url, " · ".join(parts)
 
-
-def fetch_trending(
-    config: Config,
-) -> tuple[list[TrendingItem], dict[str, str], list[PostDecision]]:
-    """Fetch hot posts via Reddit's public Atom feed (reddit.com/r/<sub>/hot/.rss).
-
-    Reddit's official API now gates app creation behind an approval process, and the
-    plain .json endpoints are blocked by anti-bot filtering, but the .rss/.atom feeds
-    remain reachable. Atom entries don't carry score/comment counts, so engagement is
-    approximated by feed position (already hot-ranked by Reddit).
-    """
-    posts: list[RawPost] = []
-    raw_feeds: dict[str, str] = {}
-
-    for index, subreddit_name in enumerate(config.subreddits):
-        if index > 0:
-            time.sleep(DELAY_BETWEEN_REQUESTS_SECONDS)
-
-        url = f"https://www.reddit.com/r/{subreddit_name}/hot/.rss"
-        try:
-            result = _parse_with_retry(url, config.reddit_user_agent, subreddit_name)
-            if result is None:
-                continue
-            feed, raw_text = result
-            raw_feeds[subreddit_name] = raw_text
-            if feed is None:
-                continue
-
-            total_feed_entries = len(feed.entries)
-            for rank, entry in enumerate(feed.entries):
-                comments_url = entry.get("link", "")
-                summary = str(entry.get("summary", ""))
-                submitted_url = _extract_submitted_url(summary)
-                # Self-posts still get a "[link]" anchor in the RSS summary, but it just
-                # points back at the post's own comments page rather than an external
-                # article, so that case must still count as a self-post.
-                is_self_post = submitted_url is None or submitted_url.rstrip("/") == comments_url.rstrip("/")
-                posts.append(
-                    RawPost(
-                        post_id=entry.get("id"),
-                        subreddit=subreddit_name,
-                        title=entry.get("title", ""),
-                        comments_url=comments_url,
-                        submitted_url=submitted_url,
-                        is_self_post=is_self_post,
-                        body=summary,
-                        body_format="html",
-                        rank=rank,
-                        total=total_feed_entries,
-                    )
-                )
-        except Exception:
-            logger.exception("Failed to fetch trending posts from r/%s", subreddit_name)
-
-    items, decisions = filter_posts(posts, config)
-    return items, raw_feeds, decisions
 
 def flag_post_enrichment_trailers(items: list[TrendingItem]) -> None:
     """Re-classify items whose final (post-enrichment) link is a YouTube video with a
@@ -1070,42 +951,3 @@ def flag_post_enrichment_trailers(items: list[TrendingItem]) -> None:
             and _YOUTUBE_HOST_PATTERN.search(item.link)
         ):
             item.is_trailer_thread = True
-
-
-def _parse_with_retry(url: str, user_agent: str, subreddit_name: str) -> tuple[feedparser.FeedParserDict, str] | None:
-    """Parse a subreddit feed, retrying with backoff on HTTP 429."""
-    for attempt in range(MAX_RETRIES_ON_RATE_LIMIT + 1):
-        response = requests.get(url, headers={"User-Agent": user_agent})
-        status = response.status_code
-
-        if status == 429 and attempt < MAX_RETRIES_ON_RATE_LIMIT:
-            wait_seconds = RETRY_BACKOFF_BASE_SECONDS * (attempt + 1)
-            logger.warning(
-                "r/%s returned HTTP 429, retrying in %ds (attempt %d/%d)",
-                subreddit_name,
-                wait_seconds,
-                attempt + 1,
-                MAX_RETRIES_ON_RATE_LIMIT,
-            )
-            time.sleep(wait_seconds)
-            continue
-
-        if status and status != 200:
-            logger.warning("r/%s returned HTTP %s, skipping", subreddit_name, status)
-            return None
-        feed = feedparser.parse(response.text)
-        if feed.bozo and not feed.entries:
-            raise feed.bozo_exception
-
-        if attempt == 0:
-            logger.info("r/%s succeeded (%d entries)", subreddit_name, len(feed.entries))
-        else:
-            logger.info(
-                "r/%s succeeded after %d retry(ies) (%d entries)",
-                subreddit_name,
-                attempt,
-                len(feed.entries),
-            )
-        return feed, response.text
-
-    return None

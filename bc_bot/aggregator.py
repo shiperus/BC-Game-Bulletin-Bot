@@ -338,7 +338,7 @@ def consolidate(items: list[TrendingItem]) -> list[TrendingItem]:
 
 
 def enrich_with_articles(items: list[TrendingItem], articles: list[Article]) -> None:
-    """Attach a matching RSS article to each item, falling back to its original link."""
+    """+1 confidence for items that a news-outlet article corroborates."""
     for item in items:
         if item.skip_enrichment:
             continue
@@ -365,7 +365,7 @@ def boost_popular(items: list[TrendingItem], threshold: int) -> None:
     Confidence otherwise only counts title keywords and RSS corroboration, so a
     51k-upvote story with a plain headline ranked below score-0 posts that happened
     to match a keyword. Strong community traction is itself a corroboration signal.
-    Items without a known score (RSS source) are untouched; threshold <= 0 disables."""
+    Items without a known score are untouched; threshold <= 0 disables."""
     if threshold <= 0:
         return
     for item in items:

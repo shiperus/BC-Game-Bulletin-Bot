@@ -20,8 +20,7 @@ class TrendingItem:
     is_trailer_thread: bool = False
     is_review_thread: bool = False
     # Traceability for the decisions log (see PostDecision). post_id is Reddit's
-    # fullname ("t3_abc123"); score/num_comments are only known for Devvit-ingested
-    # posts (RSS doesn't expose them).
+    # fullname ("t3_abc123").
     post_id: str | None = None
     comments_url: str | None = None
     score: int | None = None

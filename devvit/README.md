@@ -4,7 +4,7 @@ The Reddit-side half of BC Game Bulletin. It runs on Reddit's Devvit platform an
 every 4 hours, reads the hot posts of the source subreddits through Reddit's own
 API (real scores, comment counts, post bodies, stickied flags), then posts them as
 an `ingest.json` attachment to a private Discord channel via webhook. The Discord
-bot in the repo root picks the payload up from there (`REDDIT_SOURCE=devvit`).
+bot in the repo root picks the payload up from there.
 
 Built from the Devvit React starter (Vite, React, Hono, Tailwind, TypeScript).
 

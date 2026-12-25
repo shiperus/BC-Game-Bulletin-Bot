@@ -3,8 +3,7 @@
 The Devvit app (runs on Reddit) fetches hot posts through Reddit's own API every 4h
 and posts them as an ``ingest.json`` attachment to a private Discord channel via
 webhook. This module reads the newest unprocessed payload from that channel over
-Discord's REST API and turns it into the same RawPost records the RSS source
-produces, so both run through identical filter rules (reddit.filter_posts).
+Discord's REST API and turns it into RawPost records for reddit.filter_posts().
 
 Payload shape (version 1)::
 
@@ -158,7 +157,6 @@ def payload_to_posts(payload: dict) -> tuple[list[RawPost], dict[str, str]]:
                     submitted_url=None if is_self else post["url"],
                     is_self_post=is_self,
                     body=post.get("body") or "",
-                    body_format="markdown",
                     rank=index,
                     total=len(ordered),
                     stickied=bool(post.get("stickied")),
@@ -171,5 +169,5 @@ def payload_to_posts(payload: dict) -> tuple[list[RawPost], dict[str, str]]:
 
 
 def is_ingest_raw_feed(raw_feed: str) -> bool:
-    """cycle_raw_feeds holds RSS XML for RSS cycles and JSON for Devvit cycles."""
+    """True for Devvit JSON; old cycle_raw_feeds rows can hold Reddit RSS XML instead."""
     return raw_feed.lstrip().startswith("{")

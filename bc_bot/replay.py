@@ -8,8 +8,8 @@ nothing else?" check before deploying a filter change.
 
 Only the per-post filter stage is replayed (meta-thread, stickied, image link,
 community discussion, source-link extraction). Consolidation/dedup depend on what
-was posted at the time, so they're not re-simulated. RSS-sourced cycles are skipped
-because their archived XML has no stable post scores to compare.
+was posted at the time, so they're not re-simulated. Old cycles archived
+from the removed Reddit RSS source are skipped.
 """
 
 from __future__ import annotations
