@@ -10,24 +10,47 @@ Built from the Devvit React starter (Vite, React, Hono, Tailwind, TypeScript).
 
 ## Setup
 
-Requires Node 24 (see `.nvmrc`).
+Requires Node 24 (see `.nvmrc`), a Reddit account with access to
+https://developers.reddit.com, and the `#bc-ingest` webhook URL (see Setup step 1 in
+the [main README](../README.md#setup)).
 
-```
-cd devvit
-npm install
-npm run login                                   # devvit login
-npx devvit settings set discordWebhookUrl       # paste the #bc-ingest webhook URL (stored as a secret)
-npx devvit playtest <your-test-subreddit>       # playtest on your own small test subreddit
-npm run deploy                                  # type-check + lint + upload a new version
-```
+1. Create a small subreddit you moderate to host the app. Apps that are uploaded but
+   not published can only be installed on subreddits with **fewer than 200 members**.
+2. Install and log in:
 
-The test subreddit is intentionally not stored in `devvit.json`. If `devvit
-playtest` adds a `"dev": { "subreddit": ... }` block to it, don't commit that hunk.
+   ```
+   cd devvit
+   npm install
+   npm run login
+   ```
 
-After `npm run deploy`, install the uploaded version on your subreddit so the
-scheduler keeps running without a playtest session.
+3. App names are unique across Reddit. If you're setting this up from a fork, change
+   `"name"` in `devvit.json` to your own.
+4. Store the webhook URL as a secret app setting. Never commit it:
 
-Never commit the webhook URL -- it only lives in the Devvit secret setting.
+   ```
+   npx devvit settings set discordWebhookUrl
+   ```
+
+5. Try it with a playtest (installs a dev build and streams logs):
+
+   ```
+   npx devvit playtest <your-subreddit>
+   ```
+
+   In the subreddit's mod tools menu (**⋯**), choose **Send test bulletin to
+   Discord**. A toast should say "Sent 75 posts to Discord" and `#bc-ingest` should
+   get a `bc-ingest v1 …` message with `ingest.json` attached.
+
+   If playtest adds a `"dev": { "subreddit": ... }` block to `devvit.json`, don't
+   commit it.
+6. Upload and install it, so the scheduler runs without a playtest session. Re-run
+   both after changing the app:
+
+   ```
+   npm run deploy                      # type-check + lint + devvit upload
+   npx devvit install <your-subreddit>
+   ```
 
 ## What runs
 
