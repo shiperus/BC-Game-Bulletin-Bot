@@ -1,5 +1,5 @@
 [Unit]
-Description=BC Game Bulletin Bot
+Description=Herald gaming news bot
 After=network-online.target
 Wants=network-online.target
 

@@ -1,6 +1,6 @@
 # bc-bulletin (Devvit app)
 
-The Reddit-side half of BC Game Bulletin. It runs on Reddit's Devvit platform and,
+The Reddit-side half of Herald. It runs on Reddit's Devvit platform and,
 every 4 hours, reads the hot posts of the source subreddits through Reddit's own
 API (real scores, comment counts, post bodies, stickied flags), then posts them as
 an `ingest.json` attachment to a private Discord channel via webhook. The Discord

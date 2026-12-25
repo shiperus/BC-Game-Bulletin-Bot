@@ -1,6 +1,8 @@
-# BC Game Bulletin Bot
+# Herald
 
-A self-hosted Discord bot that keeps your Discord channels up to date with trending
+**Gaming news for your Discord, straight from Reddit's hot posts.**
+
+Herald is a self-hosted Discord bot that keeps your Discord channels up to date with trending
 gaming news — without you having to scroll Reddit yourself.
 
 Every few hours it takes the hot posts from a set of gaming subreddits, merges
@@ -151,6 +153,9 @@ Set these in `.env`. The remaining options are described in `.env.example`.
 | `DB_PATH` | `bc_bot.db` | SQLite file location |
 
 ## Repository layout
+
+Herald was previously called BC Game Bulletin Bot. The code package (`bc_bot`), the
+service (`bc-bot`) and the Devvit app (`bc-bulletin`) keep their original names.
 
 ```
 bc_bot/        Discord bot (Python), runs on the Raspberry Pi
