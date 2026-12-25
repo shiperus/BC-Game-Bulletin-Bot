@@ -197,6 +197,44 @@ def _shares_game_token(title_a: str, title_b: str, min_count: int = 1) -> bool:
     return len(tokens_a & tokens_b) >= min_count
 
 
+# Words that say what kind of trailer a title is (or when/where the game releases)
+# rather than which game it is for. Trailer titles are mostly made of these, so two
+# unrelated games score as near-identical on them alone: "BioShock - Official Announce
+# Trailer" was dropped as a duplicate of "OceanBait - Official Announcement Trailer".
+_GENERIC_TRAILER_WORDS = frozenset(
+    """
+    a an and are at by for from in into is it its new now of on or our out the this to
+    with you your
+    official trailer trailers teaser teasers clip video youtube reveal reveals revealed
+    announce announces announced announcement launch launches release releases released
+    date story gameplay cinematic overview showcase preview premiere premieres world
+    first look full extended debut final early access demo dlc expansion update season
+    part episode chapter edition definitive remake remaster remastered
+    game games awards tga direct available coming soon
+    pc ps4 ps5 xbox series playstation nintendo switch steam platforms
+    jan feb mar apr may jun jul aug sep sept oct nov dec january february march april
+    june july august september october november december
+    """.split()
+)
+_ANY_WORD_PATTERN = re.compile(r"[^\W_]{2,}")
+
+
+def _distinctive_trailer_words(title: str) -> set[str]:
+    """Words of a trailer title that can identify the game: no generic trailer
+    vocabulary, single characters or tokens starting with a digit (2027, 27th, 40)."""
+    words = _ANY_WORD_PATTERN.findall(_norm_title(title).lower())
+    return {w for w in words if w not in _GENERIC_TRAILER_WORDS and not w[0].isdigit()}
+
+
+def _may_be_same_trailer(title_a: str, title_b: str) -> bool:
+    """False when two trailer titles have no game-identifying word in common, however
+    similar the rest of their wording is. A title made only of generic words can't be
+    judged this way, so the fuzzy score alone decides."""
+    words_a = _distinctive_trailer_words(title_a)
+    words_b = _distinctive_trailer_words(title_b)
+    return not words_a or not words_b or bool(words_a & words_b)
+
+
 # Matches an explicit calendar month + day in a title, e.g. "June 15th", "Jun 15",
 # "September 2". Word-boundary anchored so a bare year ("2027") or a "15th" that is
 # not tied to a month ("patch 15th" style) is not treated as a date stamp.
@@ -279,6 +317,10 @@ def consolidate(items: list[TrendingItem]) -> list[TrendingItem]:
                 and c.is_trailer_thread == item.is_trailer_thread
                 and _match_title_tokens(item.title, c.title)
                 >= CONSOLIDATION_THRESHOLD
+                and (
+                    not item.is_trailer_thread
+                    or _may_be_same_trailer(item.title, c.title)
+                )
             ),
             None,
         )
@@ -388,6 +430,11 @@ def select_fresh(
 
         history = list(history_titles[pool_key])
         kept = kept_titles_by_flags.get(flag_key, [])
+        if pool_key == "trailer":
+            # Every fuzzy signal below is unreliable between trailers of different
+            # games, so only compare against titles that could be the same game.
+            history = [h for h in history if _may_be_same_trailer(item.title, h[0])]
+            kept = [title for title in kept if _may_be_same_trailer(item.title, title)]
 
         # A title is a duplicate of an already-posted story if it matches by either
         # the strict token_sort signal (near-identical phrasing) or the broader

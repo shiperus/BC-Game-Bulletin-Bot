@@ -226,5 +226,87 @@ class DateStampDedupTest(unittest.TestCase):
         self.assertFalse(_deduped(_news_item(other, "https://b.com/"), history))
 
 
+class TrailerDedupTest(unittest.TestCase):
+    """Trailers of different games share most of their wording; only titles that also
+    share a game-identifying word may be deduped or merged."""
+
+    DIFFERENT_GAMES = [
+        ("BioShock - Official Announce Trailer", "OceanBait - Official Announcement Trailer"),
+        (
+            "Cyberpunk: Night City Stories | Official Announcement Trailer",
+            "OceanBait - Official Announcement Trailer",
+        ),
+        (
+            "Injustice 3 | Official Reveal Trailer",
+            "Alienshire - Official Trailer | Free Tactical RTS",
+        ),
+        (
+            "Ace Attorney: Next Chapter Reveal Trailer | The Game Awards 2026",
+            "Twin Peaks The Game Reveal Trailer",
+        ),
+        (
+            "Dead Rising: Wreckoning World Premiere Trailer",
+            "The Lord of the Rings: Legolas World Premiere Trailer",
+        ),
+        ("Frostpunk 2: The Surge | Launch Trailer", "The Division 2: Spearfall - Official Launch Trailer"),
+        ("Hoot - Announcement Trailer", "Oilbird | Announcement Trailer"),
+    ]
+    SAME_GAME = [
+        (
+            "STALKER 2: Cost of Hope - Official Launch Trailer",
+            "S.T.A.L.K.E.R. 2: Cost of Hope \u2014 Launch Trailer",
+        ),
+        (
+            "ATMOSFAR EA Release Date Trailer",
+            "ATMOSFAR - Official Early Access Release Date Trailer",
+        ),
+        ("Marvel\u2019s Iron Man | Official Reveal Trailer", "Marvel's Iron Man - Teaser Trailer"),
+        ("Hoot - Announcement Trailer", "Hoot | Official Announcement Trailer"),
+    ]
+
+    @staticmethod
+    def _trailer(title: str, video: str) -> TrendingItem:
+        return TrendingItem(
+            title=title,
+            url=f"https://www.youtube.com/watch?v={video}",
+            source="reddit",
+            engagement=1.0,
+            origin="r/Games",
+            is_trailer_thread=True,
+        )
+
+    def _survives_history(self, title: str, posted: str) -> bool:
+        now = datetime.now(timezone.utc).isoformat()
+        history = [(posted, "https://www.youtube.com/watch?v=aaaaaaaaaaa", "trailer", now)]
+        return bool(aggregator.select_fresh([self._trailer(title, "bbbbbbbbbbb")], history))
+
+    def test_different_games_not_deduped(self) -> None:
+        for title, other in self.DIFFERENT_GAMES:
+            with self.subTest(title=title):
+                self.assertTrue(self._survives_history(title, other))
+                self.assertTrue(self._survives_history(other, title))
+
+    def test_same_game_still_deduped(self) -> None:
+        for title, other in self.SAME_GAME:
+            with self.subTest(title=title):
+                self.assertFalse(self._survives_history(title, other))
+
+    def test_within_one_cycle(self) -> None:
+        for pairs, expected in ((self.DIFFERENT_GAMES, 2), (self.SAME_GAME, 1)):
+            for title, other in pairs:
+                with self.subTest(title=title):
+                    items = [self._trailer(title, "aaaaaaaaaaa"), self._trailer(other, "bbbbbbbbbbb")]
+                    merged = aggregator.consolidate(items)
+                    self.assertEqual(len(aggregator.select_fresh(merged, [])), expected)
+
+    def test_same_video_deduped_whatever_the_title(self) -> None:
+        history = [("Oilbird | Announcement Trailer", "https://youtu.be/aaaaaaaaaaa", "trailer", None)]
+        item = self._trailer("Hoot - Announcement Trailer", "aaaaaaaaaaa")
+        self.assertEqual(aggregator.select_fresh([item], history), [])
+
+    def test_all_generic_title_falls_back_to_similarity(self) -> None:
+        self.assertFalse(self._survives_history("Official Launch Trailer", "Launch Trailer (Official)"))
+
+
 if __name__ == "__main__":
     unittest.main()
