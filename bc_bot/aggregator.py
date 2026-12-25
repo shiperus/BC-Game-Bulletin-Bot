@@ -60,6 +60,21 @@ _NEWS_SAME_STORY_TOKEN_SET_THRESHOLD = 60
 _NEWS_SAME_STORY_EXTENDED_WINDOW = timedelta(hours=48)
 _NEWS_SAME_STORY_EXTENDED_TOKEN_SET_THRESHOLD = 65
 
+# Some same-story restatements land in the 24-48h band with a headline too
+# divergent for the 65 bar -- e.g. Valve's own social posts about the Half-Life 2:
+# Raising the Bar reprint book ("Two years since its announcement, the Half-Life 2:
+# Raising the Bar reprint is finally set to release on June 15th" vs "After being
+# out of print for 20 years, Valve's Half Life 2: Raising the Bar development book is
+# releasing with expanded content on June 15th, 2027" -- token_set 63.2). The 65 bar
+# cannot simply be lowered: distinct same-game stories in the band score up to 64.0
+# (the Nier Automata bloat-report vs dev-fix pair), so a second, orthogonal signal is
+# required instead. Two restatements of THE SAME ITEM almost always name the same
+# calendar date (a launch/release/delivery date), while the distinct same-game pairs
+# being protected are about different events on different days. So a date-stamped
+# restatement in the band is deduped at the lower 60 bar when BOTH titles share the
+# same explicit month-day AND a significant game token.
+_NEWS_SAME_STORY_DATE_STAMP_TOKEN_SET_THRESHOLD = 60
+
 # A third news same-story tier covers restatements re-reported 48-72h after the
 # first post -- e.g. "Clannad and Kanon developer Jun Maeda has passed away."
 # (official studio statement) vs "Jun Maeda, Creator of 'Kanon' and 'Clannad',
@@ -180,6 +195,37 @@ def _shares_game_token(title_a: str, title_b: str, min_count: int = 1) -> bool:
     tokens_a = set(_WORD_TOKEN_PATTERN.findall(title_a.lower()))
     tokens_b = set(_WORD_TOKEN_PATTERN.findall(title_b.lower()))
     return len(tokens_a & tokens_b) >= min_count
+
+
+# Matches an explicit calendar month + day in a title, e.g. "June 15th", "Jun 15",
+# "September 2". Word-boundary anchored so a bare year ("2027") or a "15th" that is
+# not tied to a month ("patch 15th" style) is not treated as a date stamp.
+_DATE_MONTH_DAY_PATTERN = re.compile(
+    r"\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?\b",
+    re.IGNORECASE,
+)
+
+
+def _same_date_stamp(title_a: str, title_b: str) -> bool:
+    """True when both titles name the same calendar month+day.
+
+    Two headlines about the same release/launch/delivery item usually repeat its
+    date (\"...release on June 15th\" / \"...out June 15\"), while distinct same-game
+    stories are about different events and do not share a specific date. Used as an
+    orthogonal signal for the 24-48h news same-story tier so restatements that fall
+    just under the 65 token_set bar are still caught without loosening the bar for
+    distinct same-game pairs. Only an exact month+day match counts; a bare year or a
+    day without a month never matches.
+    """
+    def stamps(title: str) -> set[tuple[str, int]]:
+        return {
+            (match.group(1)[:3].lower(), int(match.group(2)))
+            for match in _DATE_MONTH_DAY_PATTERN.finditer(title)
+        }
+
+    a = stamps(_norm_title(title_a))
+    b = stamps(_norm_title(title_b))
+    return bool(a and b and (a & b))
 
 # Phrases that show up in titles announcing, revealing, or confirming a new game --
 # as opposed to discounts, patch notes, esports results, memes, etc.
@@ -415,6 +461,21 @@ def select_fresh(
                     for title in extended_history
                 ):
                     is_duplicate = True
+                # Date-stamped restatements in the same 24-48h band: a re-report of
+                # the SAME release/launch item (e.g. Valve's two posts about the
+                # Raising the Bar book reprint, both naming "June 15th") scores just
+                # under the 65 bar, but no distinct same-game pair in the calibration
+                # corpus shares an explicit month+day, so the shared date stamp lets
+                # the lower 60 bar fire safely (see the constant comment above).
+                if not is_duplicate:
+                    if any(
+                        _cross_outlet_match(item.title, title)
+                        >= _NEWS_SAME_STORY_DATE_STAMP_TOKEN_SET_THRESHOLD
+                        and _shares_game_token(item.title, title)
+                        and _same_date_stamp(item.title, title)
+                        for title in extended_history
+                    ):
+                        is_duplicate = True
             if not is_duplicate:
                 far_history = [
                     title

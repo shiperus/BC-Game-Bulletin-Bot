@@ -129,5 +129,102 @@ class FarBandDedupTest(unittest.TestCase):
         self.assertFalse(_deduped(_news_item(other, "https://xnotme.com/"), history))
 
 
+class CommunityDiscussionDec25Test(unittest.TestCase):
+    """Post-2026-12-18 community filters: five r/gaming discussion posts that were
+    still slipping through as of the 2026-12-25 audit (cutting-off prompt, hardest
+    list pick, better-when opinion, nostalgia gripe, good-old-days diary caption)."""
+
+    def test_cutting_off_friends_prompt_flagged(self) -> None:
+        title = "cutting off friends when they rage at a game"
+        self.assertTrue(reddit._is_community_discussion(title))
+
+    def test_hardest_needle_drops_list_flagged(self) -> None:
+        title = "The Hardest Needle Drops in Gaming"
+        self.assertTrue(reddit._is_community_discussion(title))
+
+    def test_better_when_opinion_flagged(self) -> None:
+        title = "Gaming was better and more fun when studios still used their own engines"
+        self.assertTrue(reddit._is_community_discussion(title))
+
+    def test_has_had_for_decades_gripe_flagged(self) -> None:
+        title = (
+            "PS5 took away something gaming has had for decades: "
+            "freely backing up your own saves"
+        )
+        self.assertTrue(reddit._is_community_discussion(title))
+
+    def test_good_old_days_caption_flagged_as_self_post(self) -> None:
+        title = (
+            "The good old days. When you could be a teenager, write some HTML, and "
+            "get Gabe Newell into your IRC channel for a chat on his upcoming game. "
+            "I miss those days."
+        )
+        self.assertTrue(reddit._is_community_discussion(title))
+
+    def test_reporting_news_titles_still_not_flagged(self) -> None:
+        cases = [
+            "The Witcher 4 Reveal Teased for The Game Awards 2026",
+            "Jun Maeda, Creator of 'Kanon' and 'Clannad', Dies at 51",
+            "CD PROJEKT RED: It's too early to talk about the availability of The Witcher 4 on the Nintendo Switch 2",
+            "Grand Theft Auto 6 Is GameSpot's Game Of The Year 2026",
+            "Metroid Ravenous Direct Announced for 1.7.2027",
+            "Cutting edge: Studio ends support for a seven-year-old live-service game",
+            "Elden Ring's hardest boss gets a rework in the latest patch",
+        ]
+        for title in cases:
+            with self.subTest(title=title):
+                self.assertFalse(reddit._is_community_discussion(title))
+
+
+class LinkPostDiscussionTest(unittest.TestCase):
+    def test_good_old_days_caption_flagged_as_link_post(self) -> None:
+        title = (
+            "The good old days. When you could be a teenager, write some HTML, and "
+            "get Gabe Newell into your IRC channel for a chat on his upcoming game. "
+            "I miss those days."
+        )
+        self.assertTrue(reddit._is_link_post_discussion(title))
+
+    def test_normal_article_heading_not_flagged_as_link_post(self) -> None:
+        for title in [
+            "The Witcher 4 trailer exclusively used in-game assets",
+            "GTA 6 Passes 60 Million Copies Sold In 21 Days, Report Says",
+            "Half-Life 2: Raising the Bar reprint finally set to release on June 15th",
+        ]:
+            with self.subTest(title=title):
+                self.assertFalse(reddit._is_link_post_discussion(title))
+
+
+class DateStampDedupTest(unittest.TestCase):
+    # The 24-48h band's 65 token_set bar misses a same-item restatement that shares
+    # the release date: Valve's two Raising the Bar book posts (~36h apart) score
+    # token_set 63.2 but both name "June 15th", so the date-stamp tier catches it.
+    def test_same_item_date_stamped_restatement_deduped(self) -> None:
+        first = (
+            "Two years since its announcement, the Half-Life 2: Raising the Bar "
+            "reprint is finally set to release on June 15th"
+        )
+        restatement = (
+            "After being out of print for 20 years, Valve's Half Life 2: Raising the "
+            "Bar development book is releasing with expanded content on June 15th, 2027"
+        )
+        history = [(first, "https://bsky.app/", "news", _posted(36))]
+        self.assertTrue(_deduped(_news_item(restatement, "https://vxtwitter.com/"), history))
+
+    def test_date_stamp_requires_same_game_token(self) -> None:
+        # Two different games whose headlines both cite June 15th must stay distinct.
+        first = "Game hard 2: Another Adventure Out June 15th"
+        other = "Sea of Stars: Sunset Edition is free to claim on Epic Games Store today"
+        history = [(first, "https://a.com/", "news", _posted(36))]
+        self.assertFalse(_deduped(_news_item(other, "https://b.com/"), history))
+
+    def test_date_stamp_requires_shared_month_day(self) -> None:
+        # Same game, same story window, but no shared explicit date -- distinct.
+        first = "Nier Automata report claims 366GB install bloat"
+        other = "Nier Automata developers ship a fix for the install-size issue"
+        history = [(first, "https://a.com/", "news", _posted(36))]
+        self.assertFalse(_deduped(_news_item(other, "https://b.com/"), history))
+
+
 if __name__ == "__main__":
     unittest.main()

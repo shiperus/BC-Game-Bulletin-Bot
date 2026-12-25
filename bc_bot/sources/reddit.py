@@ -593,10 +593,48 @@ _PLAYER_POLL_PATTERN = re.compile(
     r"\bplayers?\s*,\s*(?:is|are|do|does|how|what|who|when|where|why|would|did)\b",
     re.IGNORECASE,
 )
+# A self-post about severing a gaming relationship ("Cutting off friends when they rage
+# at a game") is an interpersonal discussion prompt -- there is no game/event being
+# reported at all, so it is community chatter, not news. The follow-on noun keeps a
+# news headline like "Studio cutting off support..." (a link post) untouched; the
+# self-post guard keeps it safe regardless.
+_CUTTING_OFF_PATTERN = re.compile(
+    r"\bcutting off (?:friends|family|friends and family|people|someone|a friend)\b",
+    re.IGNORECASE,
+)
+# A bare superlative lead with "hardest/toughest" ("The Hardest Needle Drops in
+# Gaming") is the same crowd-sourced pick/list class as the "best/greatest/favorite"
+# leads already caught by _LEAD_SUPERLATIVE_PATTERN, but that pattern is only
+# word-bounded to best/most/greatest/favorite -- a superlative-list post about
+# difficulty slipped through. Guarded to self-posts like its siblings.
+_LEAD_HARDEST_PATTERN = re.compile(
+    r"^\s*(?:the )?(?:hardest|toughest)\b", re.IGNORECASE
+)
+# A nostalgic/contrarian opinion comparison ("Gaming was better and more fun when
+# studios still used their own engines") is a first-person take, not a report. News
+# self-posts (leaks/rumours) never make a "better when" comparative judgment about
+# the industry; guarded to self-posts so an article headline (a link post) mentioning
+# "better when" is never suppressed.
+_BETTER_WHEN_PATTERN = re.compile(r"\bbetter (?:and more fun )?when\b", re.IGNORECASE)
+# A nostalgia gripe about a lost long-held feature ("PS5 took away something gaming
+# has had for decades: freely backing up your own saves") is a first-person complaint,
+# not reportable news. "has had for decades/years" is a reminiscence marker never used
+# by leak/rumour news self-posts; guarded to self-posts at the call site.
+_HAS_HAD_FOR_PATTERN = re.compile(r"\bhas had for (?:decades|years)\b", re.IGNORECASE)
+# A first-person nostalgia/diary caption ("The good old days. When you could be a
+# teenager, write some HTML, and get Gabe Newell into your IRC channel for a chat on
+# his upcoming game. I miss those days.") is a memory share, not a report -- even when
+# it is posted as a LINK post to an archive page rather than a self-post, so these
+# phrasings are also checked for link posts via _is_link_post_discussion() below. A
+# real news-article headline never opens "the good old days" or offers "I miss those
+# days" as a first-person caption.
+_GOOD_OLD_DAYS_PATTERN = re.compile(
+    r"^the good old days\b|\bi miss those days\b", re.IGNORECASE
+)
+
 # Strip surrounding quotes/punctuation so a lead question/opinion is recognised even
 # when the OP wraps it in quotes (e.g. "\"Headshot!\" (UT) ... What sound snippets...").
 _COMMUNITY_STRIP_PATTERN = re.compile(r"[“”\"\'.!:?,\u2018\u2019]")
-
 
 def _is_community_discussion(title: str) -> bool:
     """True for titles phrased as a community survey/anecdote rather than a report:
@@ -682,7 +720,26 @@ def _is_community_discussion(title: str) -> bool:
         or _FINAL_BOSS_QUESTION_PATTERN.search(title) is not None
         or _AS_A_LIFELONG_PATTERN.search(t) is not None
         or _VERDICT_IDIOM_PATTERN.search(t) is not None
+        or _CUTTING_OFF_PATTERN.search(t) is not None
+        or _LEAD_HARDEST_PATTERN.search(t) is not None
+        or _BETTER_WHEN_PATTERN.search(t) is not None
+        or _HAS_HAD_FOR_PATTERN.search(t) is not None
+        or _GOOD_OLD_DAYS_PATTERN.search(t) is not None
     )
+
+
+def _is_link_post_discussion(title: str) -> bool:
+    """True for a LINK post whose title is a community/nostalgia caption rather than
+    a reportable item.
+
+    The general community filter is guarded to self-posts so a real article headline
+    (a link post) is never suppressed. A tiny number of community captions are
+    unmistakable even on a link post -- a first-person diary/nostalgia caption that no
+    news-article headline would carry. Only those are checked here, so a link to any
+    normal article is never at risk.
+    """
+    t = _COMMUNITY_STRIP_PATTERN.sub("", title)
+    return _GOOD_OLD_DAYS_PATTERN.search(t) is not None
 
 
 @dataclass
@@ -738,12 +795,22 @@ def build_item(
     )
     # A self-post community discussion (question/anecdote/list) is not
     # reportable news. Only applies to unflagged self-posts, so leak/rumour
-    # news, review threads, and trailer posts are never suppressed.
+    # news, review threads, and trailer posts are never suppressed. Link posts
+    # get their own far narrower check (_is_link_post_discussion) for the few
+    # community captions that are unmistakable even on a link post; normal
+    # article headlines can never match it.
     if (
         is_self_post
         and not is_review_thread
         and not is_trailer_thread
         and _is_community_discussion(title)
+    ):
+        return None, "community_discussion"
+    if (
+        not is_self_post
+        and not is_review_thread
+        and not is_trailer_thread
+        and _is_link_post_discussion(title)
     ):
         return None, "community_discussion"
 
