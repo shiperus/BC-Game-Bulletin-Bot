@@ -217,9 +217,9 @@ Devvit payloads through the current rules and lists which decisions would change
    posts of each subreddit with score, comment count, flair, body and stickied flag.
 2. **Filter** — drop recurring megathreads (Daily Discussion, Free Talk Friday,
    self-posts with a date in the title, …), stickied posts, image/video posts,
-   community-discussion self-posts (questions, anecdotes, recommendation requests)
-   and posts under `MIN_SCORE`. For text-only posts (e.g. r/GamingLeaksAndRumours)
-   the source link is taken from the body (`[Source](...)` first, then the first
+   community-discussion self-posts (questions, anecdotes, recommendation requests;
+   plus a few unmistakable nostalgia captions on link posts) and posts under
+   `MIN_SCORE`. For text-only posts (e.g. r/GamingLeaksAndRumours) the source link is taken from the body (`[Source](...)` first, then the first
    non-Reddit/media/store link, YouTube as a last resort), so the posted link is
    the article rather than the comments page.
 3. **Consolidate** — fuzzy-match titles across subreddits so the same story
@@ -234,7 +234,9 @@ Devvit payloads through the current rules and lists which decisions would change
    fuzzy title match) are routed by category: OpenCritic review threads to the
    review channel and YouTube trailer posts to the trailer channel (both
    uncapped); everything else is ranked by confidence, then score, and the top
-   `POSTS_PER_CYCLE` go to the news channel.
+   `POSTS_PER_CYCLE` go to the news channel. News also gets a looser same-story
+   check against the last 72 hours (stricter the older the earlier post is), so a
+   reworded headline from another outlet is caught too.
 7. **Record** — the raw payload and one decision per post are stored for the
    weekly review.
 
