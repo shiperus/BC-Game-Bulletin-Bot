@@ -28,11 +28,11 @@ python -m bc_bot.dry_run
 
 Offline single cycle against a saved Devvit payload (no Reddit network access; RSS news feeds are still fetched): `python -m bc_bot.dry_run --ingest-file tests/fixtures/ingest_sample.json`.
 
-A scheduled LLM agent (configured outside this repo) reviews `posted_items` weekly and opens PRs for gaps; it isn't given dropped posts. Checking those is manual, by reading the DB directly (`cycle_decisions`, `cycle_raw_feeds`; see README "Weekly review" for columns and reason values). `python -m bc_bot.replay` re-runs archived Devvit payloads through the current filter rules and lists changed decisions.
+A scheduled LLM agent (configured outside this repo) reviews `posted_items` weekly and opens PRs for gaps; it isn't given dropped posts. Checking those is manual, by reading the DB directly (`cycle_decisions`, `cycle_raw_feeds`; see `docs/weekly-review.md` for columns and reason values). `python -m bc_bot.replay` re-runs archived Devvit payloads through the current filter rules and lists changed decisions.
 
 Tests (stdlib unittest, no extra deps): `python -m unittest discover -s tests`. No linter or type-checker is configured.
 
-Production deployment target is a Raspberry Pi 4 via `systemd` (`deploy/bc-bot.service`); see the README's "Deploying on a Raspberry Pi" section for the full setup sequence.
+Production deployment target is a Raspberry Pi 4 via `systemd` (`deploy/bc-bot.service`); see `docs/deploy-pi.md` for the full setup sequence.
 
 With the RSS source (`REDDIT_SOURCE=rss`, or a Devvit cycle that falls back to it), a full fetch cycle takes several minutes in practice — `reddit.py` sleeps 60s between subreddits and retries with backoff on HTTP 429, so don't expect either entry point to return quickly.
 
