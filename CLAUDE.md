@@ -2,6 +2,8 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+The project is called Herald (formerly BC Game Bulletin Bot). The `bc_bot` package, `bc-bot` service and `bc-bulletin` Devvit app deliberately keep their original names; deployment and review jobs outside this repo depend on them.
+
 ## Commands
 
 Setup (Windows; use `source .venv/bin/activate` on Linux):
