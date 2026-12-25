@@ -28,7 +28,7 @@ python -m bc_bot.dry_run
 
 Offline single cycle against a saved Devvit payload (no Reddit network access; RSS news feeds are still fetched): `python -m bc_bot.dry_run --ingest-file tests/fixtures/ingest_sample.json`.
 
-A scheduled LLM agent (configured outside this repo) reviews `posted_items` weekly and opens PRs for gaps; it isn't given dropped posts. Checking those is manual, by reading the DB directly (`cycle_decisions`, `cycle_raw_feeds`; see `docs/weekly-review.md` for columns and reason values). `python -m bc_bot.replay` re-runs archived Devvit payloads through the current filter rules and lists changed decisions.
+A scheduled LLM agent (configured outside this repo) reviews `posted_items` plus the highest-scoring `duplicate` / `community_discussion` / `meta_thread` drops weekly and opens PRs for gaps. Checking any other drops is manual, by reading the DB directly (`cycle_decisions`, `cycle_raw_feeds`; see `docs/weekly-review.md` for columns and reason values). `python -m bc_bot.replay` re-runs archived Devvit payloads through the current filter rules and lists changed decisions.
 
 Tests (stdlib unittest, no extra deps): `python -m unittest discover -s tests`. No linter or type-checker is configured.
 
